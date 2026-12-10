@@ -1,0 +1,19 @@
+# = upstream cloud_segmentation/config/cofusion_room.yaml (real-sensor-like room scene);
+# the upstream cofusion_car.yaml does not parse (mis-indented key).
+filtering:
+  enable: true
+  leaf_size: 0.01
+  min_distance: 0.0
+  max_distance: 3.0
+normal_estimation:
+  use_integral_image: false
+  max_depth_change_factor: 0.01
+  normal_smoothing_size: 7.0
+region_growing:
+  min_cluster_size: 100
+  number_of_neighbours: 30
+  smoothness_threshold_deg: 3.0
+  curvature_threshold: 1.0
+viewer:
+  enable: false
+  write_frames_to_file: false

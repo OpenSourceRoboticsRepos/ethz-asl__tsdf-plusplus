@@ -1,0 +1,2 @@
+find_library(GFLAGS_CATKIN_SYSTEM_LIB gflags REQUIRED)
+list(APPEND gflags_catkin_LIBRARIES ${GFLAGS_CATKIN_SYSTEM_LIB})

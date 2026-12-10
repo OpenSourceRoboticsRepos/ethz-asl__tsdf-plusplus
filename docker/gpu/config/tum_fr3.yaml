@@ -1,0 +1,4 @@
+# TUM RGB-D freiburg3 (Kinect, depth registered to RGB), 640x480
+rgb_image_sub_topic: /camera/rgb/image_raw
+depth_image_sub_topic: /camera/depth/image_raw
+camera_intrinsics: [535.4, 0, 320.1, 0, 539.2, 247.6, 0, 0, 1]

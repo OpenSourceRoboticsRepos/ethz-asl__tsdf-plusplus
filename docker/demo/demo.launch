@@ -1,0 +1,21 @@
+<!-- Headless TSDF++ demo with ground-truth segmentation from docker/demo/synthetic_scene.py -->
+<launch>
+  <arg name="frames" default="40" />
+  <arg name="tracking" default="true" />
+  <arg name="voxel_size" default="0.01" />
+
+  <node pkg="tsdf_plusplus_ros" type="tsdf_plusplus_node" name="tsdf_plusplus_node" output="screen" required="true">
+    <rosparam command="load" file="$(find tsdf_plusplus_ros)/config/default.yaml" />
+    <param name="voxel_size" value="$(arg voxel_size)" />
+    <param name="segment_pointcloud_topic" value="/camera/object_segment" />
+    <param name="using_ground_truth_segmentation" value="true" />
+    <param name="object_tracking/enable" value="$(arg tracking)" />
+    <!-- Read from the private root by Controller (normally provided by the rgbd_segmentation
+         sensor config); without it Eigen::Map reads a null pointer and the node segfaults. -->
+    <rosparam param="camera_intrinsics">[300.0, 0.0, 160.0, 0.0, 300.0, 120.0, 0.0, 0.0, 1.0]</rosparam>
+    <param name="visualizer/enable" value="false" />
+    <param name="meshing/update_mesh_every_n_sec" value="0.0" />
+    <param name="meshing/mesh_filename" value="/output/tpp_map.ply" />
+  </node>
+
+</launch>

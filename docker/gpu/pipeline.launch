@@ -1,0 +1,44 @@
+<!-- Headless TSDF++ full pipeline = upstream tsdf_plusplus_pipeline.launch + rgbd_segmentation.launch
+     with visualizers off, our sensor config, and the COCO weights path. -->
+<launch>
+  <arg name="sensor" default="tum_fr3" />
+  <arg name="model_path" default="/weights/mask_rcnn_coco.h5" />
+  <arg name="publishing_rate" default="5" />
+
+  <node pkg="tsdf_plusplus_ros" type="tsdf_plusplus_node" name="tsdf_plusplus_node" output="screen" required="true">
+    <rosparam command="load" file="$(find tsdf_plusplus_ros)/config/default.yaml" />
+    <rosparam command="load" file="$(find tsdf_plusplus_ros)/config/cofusion_room.yaml" />
+    <rosparam command="load" file="/demo_gpu/config/$(arg sensor).yaml" />
+    <rosparam command="load" file="$(find tsdf_plusplus_ros)/config/coco_classes.yaml" />
+    <param name="voxel_size" value="0.01" />
+    <param name="visualizer/enable" value="false" />
+    <param name="meshing/update_mesh_every_n_sec" value="0.0" />
+    <param name="meshing/mesh_filename" value="/output/tpp_map.ply" />
+  </node>
+
+  <node pkg="rgbd_segmentation" type="rgbd_segmentation_node" name="rgbd_segmentation_node" output="log">
+    <rosparam command="load" file="$(find rgbd_segmentation)/config/default.yaml" />
+    <rosparam command="load" file="/demo_gpu/config/$(arg sensor).yaml" />
+    <param name="publishing_rate" value="$(arg publishing_rate)" />
+  </node>
+
+  <node name="mask_rcnn" pkg="mask_rcnn_ros" type="mask_rcnn_node.py" output="log">
+    <param name="~input" value="/rgbd_segmentation_node/rgb/image_raw" />
+    <param name="~visualization" value="false" />
+    <param name="~model_path" value="$(arg model_path)" />
+  </node>
+
+  <node pkg="nodelet" type="nodelet" args="manager" name="nodelet_manager" output="log"/>
+  <node pkg="nodelet" type="nodelet" name="points_xyzrgb" args="load depth_image_proc/point_cloud_xyzrgb nodelet_manager --no-bond" output="log">
+    <remap from="rgb/camera_info"             to="/rgbd_segmentation_node/rgb/camera_info" />
+    <remap from="rgb/image_rect_color"        to="/rgbd_segmentation_node/rgb/image_raw" />
+    <remap from="depth_registered/image_rect" to="/rgbd_segmentation_node/depth/image_raw" />
+    <remap from="depth_registered/points"     to="/camera/depth_registered/points" />
+  </node>
+
+  <node pkg="cloud_segmentation" type="cloud_segmentation_node" name="cloud_segmentation_node" output="log">
+    <rosparam command="load" file="$(find cloud_segmentation)/config/default.yaml" />
+    <rosparam command="load" file="/demo_gpu/config/cloud_segmentation.yaml" />
+    <rosparam command="load" file="/demo_gpu/config/$(arg sensor).yaml" />
+  </node>
+</launch>

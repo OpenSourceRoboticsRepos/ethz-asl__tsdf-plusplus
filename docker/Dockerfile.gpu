@@ -1,0 +1,66 @@
+# TSDF++ full pipeline (ICRA 2021) with the Mask R-CNN front-end on the GPU:
+#   RGB-D frames -> rgbd_segmentation (throttle) -> mask_rcnn_ros (Mask R-CNN, COCO weights,
+#   inference only) + depth_image_proc + cloud_segmentation (region growing)
+#   -> rgbd_segmentation (geometric-semantic merge) -> tsdf_plusplus_node (TSDF++ + ICP tracking).
+#
+# Layered on the CPU demo image (build that first):
+#   docker build --progress=plain -t osrr/ethz-asl__tsdf-plusplus:demo .
+#   docker build --progress=plain -f docker/Dockerfile.gpu -t osrr/ethz-asl__tsdf-plusplus:gpu .
+#
+# Run on a TUM RGB-D sequence (extracted folder with rgb.txt, depth.txt, groundtruth.txt) and
+# the Matterport COCO weights (mask_rcnn_coco.h5, 246 MB, v2.0 release):
+#   docker run --rm --gpus all --cpus=3 --name osrr_tsdfpp_gpu -e ROS_DOMAIN_ID=63 \
+#     -v <data>:/data:ro -v <weights_dir>:/weights:ro -v $PWD/out_gpu:/output \
+#     osrr/ethz-asl__tsdf-plusplus:gpu /demo_gpu/run_pipeline.sh \
+#       /data/rgbd_dataset_freiburg3_long_office_household
+#   options (env): SEQ_START=0 SEQ_FRAMES=60 SEQ_STEP=5 SEQ_RATE=0.5 SENSOR=tum_fr3
+# Prints the Mask R-CNN detections per frame, TSDF++ objects with their semantic class and the
+# ICP pose drift of each tracked object (scene is static in the TUM office sequence, so the
+# accumulated object motion should stay near zero), then "[gpu] RESULT: PASS|FAIL".
+#
+# TensorFlow: the original code targets TF 1.4 / Keras 2.1 (no Ampere support). We use NVIDIA's
+# TF 1.15 build (nvidia-tensorflow 1.15.5+nv22.12, CUDA 11.8 / cuDNN 8 pip wheels, native sm_86)
+# on the image's Python 3.8, plus Keras 2.1.6. Python-3 fixes for mask_rcnn_ros are applied by
+# docker/gpu/patch_mask_rcnn.py (implicit relative imports, scipy.misc.imresize, np.asscalar).
+ARG BASE=osrr/ethz-asl__tsdf-plusplus:demo
+FROM ${BASE}
+
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip \
+        ros-noetic-depth-image-proc ros-noetic-nodelet \
+    && rm -rf /var/lib/apt/lists/*
+
+# nvidia-tensorflow pins tensorrt 8.6.1, whose bindings are no longer on pypi.nvidia.com: install the
+# wheel without deps, then its declared requirements minus tensorrt (only needed for TF-TRT);
+# DALI plugin skipped; protobuf/h5py are pinned below. pip upgraded: Focal's pip 20 rejects duplicate requirements.
+RUN python3 -m pip install --no-cache-dir 'pip==23.3.2' \
+ && python3 -m pip install --no-cache-dir --no-deps --extra-index-url https://pypi.nvidia.com \
+        nvidia-tensorflow==1.15.5+nv22.12 \
+ && python3 -c "import importlib.metadata as m; print('\\n'.join(r for r in m.requires('nvidia-tensorflow') if not r.startswith(('tensorrt','protobuf','h5py','nvidia-dali')) and 'extra ==' not in r))" > /tmp/tf_req.txt \
+ && cat /tmp/tf_req.txt \
+ && python3 -m pip install --no-cache-dir --extra-index-url https://pypi.nvidia.com -r /tmp/tf_req.txt \
+        keras==2.1.6 'h5py==2.10.0' 'protobuf==3.20.3' \
+        'numpy==1.22.4' 'scikit-image==0.18.3' 'ipython<8.13' 'Pillow<10'
+
+# Front-end packages from tsdf_plusplus_https.rosinstall, pinned.
+WORKDIR /catkin_ws/src
+RUN set -e; clone() { git clone -q "$1" "$2" && git -C "$2" checkout -q "$3"; }; \
+    clone https://github.com/ethz-asl/mask_rcnn_ros.git      mask_rcnn_ros      5baaa44; \
+    clone https://github.com/ethz-asl/rgbd_segmentation.git  rgbd_segmentation  daafa02; \
+    clone https://github.com/ethz-asl/cloud_segmentation.git cloud_segmentation ed449b6
+COPY docker/gpu/patch_mask_rcnn.py /tmp/patch_mask_rcnn.py
+RUN python3 /tmp/patch_mask_rcnn.py /catkin_ws/src/mask_rcnn_ros
+
+ARG JOBS=3
+WORKDIR /catkin_ws
+RUN . /opt/ros/noetic/setup.sh \
+ && catkin build -j${JOBS} --no-status --summarize mask_rcnn_ros rgbd_segmentation cloud_segmentation
+# Log the incremental/accumulated pose of every ICP-tracked object (image-only patch).
+COPY docker/gpu/patch_pose_log.py /tmp/patch_pose_log.py
+RUN python3 /tmp/patch_pose_log.py /catkin_ws/src/tsdf-plusplus && . /opt/ros/noetic/setup.sh \
+ && catkin build -j${JOBS} --no-status --summarize tsdf_plusplus_ros
+
+COPY docker/gpu /demo_gpu
+RUN chmod +x /demo_gpu/*.sh /demo_gpu/*.py
+# Do not let TensorFlow grab the whole (shared) GPU.
+ENV TF_FORCE_GPU_ALLOW_GROWTH=true TF_CPP_MIN_LOG_LEVEL=1
+CMD ["/demo_gpu/run_pipeline.sh"]

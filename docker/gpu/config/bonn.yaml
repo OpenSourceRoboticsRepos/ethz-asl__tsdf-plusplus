@@ -1,0 +1,4 @@
+# Bonn RGB-D Dynamic dataset (ASUS Xtion), 640x480
+rgb_image_sub_topic: /camera/rgb/image_raw
+depth_image_sub_topic: /camera/depth/image_raw
+camera_intrinsics: [542.822841, 0, 315.593520, 0, 542.576870, 237.756098, 0, 0, 1]
